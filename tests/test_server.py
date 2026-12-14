@@ -77,3 +77,12 @@ def test_dashboard_http_endpoints(tmp_path: Path, duckdb_warehouse, kg_retriever
 
     st, _, _ = dispatch_request(ctx, "GET", "/nonexistent")
     assert st == 404
+
+    st, _, body = dispatch_request(
+        ctx,
+        "POST",
+        "/api/config/llm",
+        json.dumps({"provider": "gemini", "model": "gemini-2.5-flash", "api_key": "demo-key"}).encode("utf-8"),
+    )
+    assert st == 200
+    assert "live-cloud-llm" in json.loads(body)["mode"]

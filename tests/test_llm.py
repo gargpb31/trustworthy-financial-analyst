@@ -7,12 +7,16 @@ import json
 import httpx
 import pytest
 
+from tfa.config import AppConfig, CloudLLMConfig
 from tfa.llm import (
+    AnthropicLLMClient,
     AnswerSynthesizer,
+    GeminiLLMClient,
     LLMClientError,
     LLMResponse,
     OpenAICompatibleLLMClient,
     SQLGenerator,
+    create_llm_client,
     extract_sql_from_response,
 )
 from tfa.sandbox import SQLASTValidator, SandboxPolicy
@@ -67,9 +71,58 @@ def test_openai_compatible_client_with_mock_transport():
 
 def test_openai_compatible_client_requires_api_key(monkeypatch):
     monkeypatch.delenv("TFA_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     client = OpenAICompatibleLLMClient(api_key="")
     with pytest.raises(LLMClientError):
         client.generate("sys", "usr")
+
+
+def test_anthropic_and_gemini_clients_with_mock_transport():
+    def anthropic_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-api-key"] == "ant-key"
+        return httpx.Response(
+            200,
+            json={
+                "model": "claude-3-5-sonnet-latest",
+                "content": [{"type": "text", "text": "SELECT entity_id FROM dim_legal_entity"}],
+                "usage": {"input_tokens": 40, "output_tokens": 10},
+            },
+        )
+
+    ant = AnthropicLLMClient(api_key="ant-key", transport=httpx.MockTransport(anthropic_handler))
+    res_a = ant.generate("sys", "usr")
+    assert res_a.content == "SELECT entity_id FROM dim_legal_entity"
+    assert res_a.prompt_tokens == 40
+
+    def gemini_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-goog-api-key"] == "gem-key"
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "SELECT client_id FROM dim_client"}]}}],
+                "usageMetadata": {"promptTokenCount": 35, "candidatesTokenCount": 8},
+            },
+        )
+
+    gem = GeminiLLMClient(api_key="gem-key", transport=httpx.MockTransport(gemini_handler))
+    res_g = gem.generate("sys", "usr")
+    assert res_g.content == "SELECT client_id FROM dim_client"
+    assert res_g.prompt_tokens == 35
+
+
+def test_create_llm_client_and_app_config_env_overrides(monkeypatch):
+    monkeypatch.setenv("TFA_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("TFA_LLM_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("TFA_LLM_API_KEY", "test-gem-key")
+    cfg = AppConfig.from_yaml("configs/default.yaml")
+    assert cfg.hybrid_models.cloud_llm.provider == "gemini"
+    assert cfg.hybrid_models.cloud_llm.model == "gemini-2.5-flash"
+
+    client = create_llm_client(cfg.hybrid_models.cloud_llm)
+    assert isinstance(client, GeminiLLMClient)
+    assert isinstance(create_llm_client(CloudLLMConfig(provider="anthropic", api_key="k")), AnthropicLLMClient)
+    assert isinstance(create_llm_client(CloudLLMConfig(provider="openai_compatible", api_key="k")), OpenAICompatibleLLMClient)
 
 
 def test_sql_generator_self_repairs_ast_and_pii_violations(kg_retriever):

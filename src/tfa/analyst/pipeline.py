@@ -12,9 +12,9 @@ from tfa.kg import SchemaOntologyRetriever, build_schema_ontology_kg
 from tfa.llm import (
     AnswerSynthesizer,
     CloudLLMClient,
-    OpenAICompatibleLLMClient,
     SQLGenerationResult,
     SQLGenerator,
+    create_llm_client,
 )
 from tfa.sandbox import SQLASTValidator, SafeQueryResult, SafeSQLExecutor, SandboxPolicy
 from tfa.verification import (
@@ -103,11 +103,7 @@ class TrustworthyFinancialAnalyst:
         kg = build_schema_ontology_kg()
         retriever = SchemaOntologyRetriever(kg)
 
-        client: CloudLLMClient = llm_client or OpenAICompatibleLLMClient(
-            model=cfg.hybrid_models.cloud_llm.model,
-            temperature=cfg.hybrid_models.cloud_llm.temperature,
-            max_tokens=cfg.hybrid_models.cloud_llm.max_tokens,
-        )
+        client: CloudLLMClient = llm_client or create_llm_client(cfg.hybrid_models.cloud_llm)
 
         policy = SandboxPolicy(
             dialect=cfg.warehouse.backend,

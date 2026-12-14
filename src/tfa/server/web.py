@@ -12,10 +12,10 @@ from typing import Any
 
 from tfa.analyst import AnalystReport, TrustworthyFinancialAnalyst
 from tfa.audit import AuditTrailLogger
-from tfa.config import AppConfig
+from tfa.config import AppConfig, CloudLLMConfig
 from tfa.eval import ANALYTICAL_BENCHMARK_TASKS, BenchmarkRunner
 from tfa.kg import SchemaOntologyRetriever, build_schema_ontology_kg
-from tfa.llm import LLMResponse
+from tfa.llm import LLMResponse, create_llm_client, resolve_cloud_api_key
 from tfa.verification import DeBERTaNLIVerifier, HFSemanticEmbedder, NLIResult, make_semantic_scorer
 from tfa.warehouse import FSIWarehouse
 
@@ -65,10 +65,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
     <div class="row">
       <span id="healthBadge" class="badge">Loading status...</span>
+      <button class="secondary" onclick="toggleLlmBox()">Configure Live LLM</button>
       <button class="secondary" onclick="runBenchmark()">Run Benchmark</button>
     </div>
   </header>
   <main>
+    <section id="llmConfigBox" class="card" style="display:none;">
+      <strong>Connect Live Cloud API LLM (In-Session Only)</strong>
+      <div class="row" style="margin-top: 10px;">
+        <select id="llmProvider" style="padding:10px;border-radius:8px;border:1px solid var(--border);background:#0a0f1d;color:var(--text);">
+          <option value="openai_compatible">OpenAI / OpenRouter / Compat</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="anthropic">Anthropic Claude</option>
+        </select>
+        <input id="llmModel" type="text" placeholder="Model (e.g. gpt-4o-mini, gemini-2.5-flash)" value="gpt-4o-mini" />
+        <input id="llmApiKey" type="password" placeholder="API Key (held in memory only)" />
+        <button onclick="saveLlmConfig()">Activate Live Hybrid</button>
+      </div>
+      <div id="llmConfigStatus" class="muted" style="margin-top: 6px;"></div>
+    </section>
     <section class="card">
       <div class="row">
         <input id="questionInput" type="text" value="Compare 2026Q1 CET1 ratio and LCR across all legal entities." />
@@ -124,6 +139,23 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </main>
   <script>
     function setQ(q) { document.getElementById('questionInput').value = q; }
+    function toggleLlmBox() {
+      const el = document.getElementById('llmConfigBox');
+      el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+    async function saveLlmConfig() {
+      const provider = document.getElementById('llmProvider').value;
+      const model = document.getElementById('llmModel').value;
+      const api_key = document.getElementById('llmApiKey').value;
+      const r = await fetch('/api/config/llm', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({provider, model, api_key})
+      });
+      const d = await r.json();
+      document.getElementById('llmConfigStatus').textContent = d.mode ? `Active mode: ${d.mode}` : d.error;
+      loadHealth();
+    }
     async function loadHealth() {
       const r = await fetch('/api/health'); const d = await r.json();
       document.getElementById('healthBadge').textContent = `${d.backend.toUpperCase()} | ${d.mode} | KG ${d.kg_nodes}N/${d.kg_edges}E`;
@@ -310,6 +342,38 @@ def dispatch_request(
                 return _json_resp({"error": "Field 'question' is required"}, status=HTTPStatus.BAD_REQUEST)
             report = ctx.analyst.analyze(question)
             return _json_resp(_serialize_report(report))
+        if path == "/api/config/llm":
+            try:
+                body = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+            except ValueError:
+                return _json_resp({"error": "Invalid JSON body"}, status=HTTPStatus.BAD_REQUEST)
+            provider = str(body.get("provider", "openai_compatible")).strip() or "openai_compatible"
+            model = str(body.get("model", "gpt-4o-mini")).strip() or "gpt-4o-mini"
+            api_key = str(body.get("api_key", "")).strip()
+            base_url = str(body.get("base_url", "")).strip() or None
+            if not api_key:
+                return _json_resp({"error": "Field 'api_key' is required"}, status=HTTPStatus.BAD_REQUEST)
+
+            client = create_llm_client(
+                CloudLLMConfig(provider=provider, model=model, base_url=base_url, api_key=api_key)
+            )
+            ctx.analyst = TrustworthyFinancialAnalyst(
+                warehouse=ctx.warehouse,
+                kg_retriever=ctx.kg_retriever,
+                llm_client=client,
+                nli_verifier=ctx.analyst.claim_verifier.nli_verifier,
+                semantic_scorer=ctx.analyst.semantic_scorer,
+                sandbox_policy=ctx.analyst.executor.policy,
+                entailment_threshold=ctx.analyst.claim_verifier.entailment_threshold,
+                audit_logger=ctx.audit_logger,
+            )
+            has_nli = isinstance(ctx.analyst.claim_verifier.nli_verifier, DeBERTaNLIVerifier)
+            ctx.mode = (
+                f"live-hybrid ({provider}:{model} + DeBERTa-v3 + BGE)"
+                if has_nli
+                else f"live-cloud-llm ({provider}:{model})"
+            )
+            return _json_resp({"status": "ok", "mode": ctx.mode})
         if path == "/api/benchmark":
             runner = BenchmarkRunner(
                 warehouse=ctx.warehouse,
@@ -365,7 +429,12 @@ def build_dashboard_server(
     enable_hf: bool | None = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for the Analyst & Audit Dashboard."""
-    has_key = bool(os.getenv("TFA_LLM_API_KEY", "").strip())
+    has_key = bool(
+        resolve_cloud_api_key(
+            cfg.hybrid_models.cloud_llm.provider,
+            cfg.hybrid_models.cloud_llm.api_key,
+        )
+    )
     use_live_llm = has_key if live_mode is None else live_mode
     use_hf = _hf_ml_available() if enable_hf is None else enable_hf
 

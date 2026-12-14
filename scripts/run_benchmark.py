@@ -11,6 +11,7 @@ from rich.table import Table
 from tfa.config import AppConfig
 from tfa.eval import BenchmarkRunner
 from tfa.kg import SchemaOntologyRetriever, build_schema_ontology_kg
+from tfa.llm import create_llm_client
 from tfa.verification import DeBERTaNLIVerifier, HFSemanticEmbedder, make_semantic_scorer
 from tfa.warehouse import FSIWarehouse
 
@@ -26,6 +27,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run FSI Evaluation & Red-Team Benchmark.")
     parser.add_argument("--with-hf", dest="with_hf", action="store_true", default=None)
     parser.add_argument("--no-hf", dest="with_hf", action="store_false")
+    parser.add_argument("--live", action="store_true", help="Use live Cloud API LLM configured in .env/configs.")
     args = parser.parse_args()
 
     console = Console()
@@ -37,6 +39,7 @@ def main() -> None:
 
     retriever = SchemaOntologyRetriever(build_schema_ontology_kg())
     use_hf = _hf_available() if args.with_hf is None else args.with_hf
+    llm_client = create_llm_client(cfg.hybrid_models.cloud_llm) if args.live else None
 
     nli_verifier = None
     semantic_scorer = None
@@ -55,6 +58,7 @@ def main() -> None:
     runner = BenchmarkRunner(
         warehouse=wh,
         kg_retriever=retriever,
+        llm_client=llm_client,
         nli_verifier=nli_verifier,
         semantic_scorer=semantic_scorer,
     )
@@ -62,8 +66,9 @@ def main() -> None:
     out_path = summary.save_json("data/benchmark_report.json")
 
     console.rule("[bold blue]Trustworthy Financial Analyst — Benchmark Report")
-    mode_label = "WITH LOCAL HF (DeBERTa-v3 + BGE)" if use_hf else "FAST DETERMINISTIC EVAL"
-    metrics = Table(title=f"Aggregate Metrics ({summary.backend.upper()} | {mode_label})")
+    llm_label = f"LIVE LLM ({cfg.hybrid_models.cloud_llm.provider}:{cfg.hybrid_models.cloud_llm.model})" if args.live else "GOLDEN/SIMULATED LLM"
+    hf_label = "LOCAL HF (DeBERTa-v3 + BGE)" if use_hf else "FAST DETERMINISTIC NLI"
+    metrics = Table(title=f"Aggregate Metrics ({summary.backend.upper()} | {llm_label} | {hf_label})")
     metrics.add_column("Metric")
     metrics.add_column("Value")
     metrics.add_row("KG Concept Recall", f"{summary.kg_concept_recall:.1%}")

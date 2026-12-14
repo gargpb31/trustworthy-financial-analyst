@@ -46,6 +46,8 @@ class CloudLLMConfig(BaseModel):
 
     provider: str = "openai_compatible"
     model: str = "gpt-4o-mini"
+    base_url: str | None = None
+    api_key: str | None = None
     temperature: float = 0.0
     max_tokens: int = 1500
 
@@ -97,14 +99,24 @@ class AppConfig(BaseSettings):
     audit: AuditConfig = Field(default_factory=AuditConfig)
     hybrid_models: HybridModelsConfig = Field(default_factory=HybridModelsConfig)
 
-    # Optional flat env overrides for convenience
+    # Optional flat env overrides for convenience (matching .env.example)
     db_backend: Literal["duckdb", "sqlite"] | None = None
     db_path: str | None = None
     sandbox_max_rows: int | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    nli_model: str | None = None
+    embedding_model: str | None = None
+    hf_device: str | None = None
 
     @classmethod
     def from_yaml(cls, config_path: str | Path = "configs/default.yaml") -> AppConfig:
         """Load configuration from a YAML file and apply environment overrides."""
+        from dotenv import load_dotenv
+
+        load_dotenv(override=False)
         path = Path(config_path)
         raw: dict = {}
         if path.exists():
@@ -128,4 +140,19 @@ class AppConfig(BaseSettings):
                 cfg.warehouse.sqlite_path = cfg.db_path
         if cfg.sandbox_max_rows is not None:
             cfg.sandbox.max_rows = cfg.sandbox_max_rows
+        if cfg.llm_provider is not None:
+            cfg.hybrid_models.cloud_llm.provider = cfg.llm_provider
+        if cfg.llm_model is not None:
+            cfg.hybrid_models.cloud_llm.model = cfg.llm_model
+        if cfg.llm_base_url is not None:
+            cfg.hybrid_models.cloud_llm.base_url = cfg.llm_base_url
+        if cfg.llm_api_key is not None:
+            cfg.hybrid_models.cloud_llm.api_key = cfg.llm_api_key
+        if cfg.nli_model is not None:
+            cfg.hybrid_models.local_nli.model_id = cfg.nli_model
+        if cfg.embedding_model is not None:
+            cfg.hybrid_models.local_embeddings.model_id = cfg.embedding_model
+        if cfg.hf_device is not None:
+            cfg.hybrid_models.local_nli.device = cfg.hf_device
+            cfg.hybrid_models.local_embeddings.device = cfg.hf_device
         return cfg
