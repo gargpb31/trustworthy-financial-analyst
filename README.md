@@ -27,7 +27,7 @@ flowchart LR
 | **FSI Warehouse** | DuckDB & SQLite | 8-table institutional banking, Basel III, MiFID II, AML, and portfolio warehouse executed in strict read-only mode |
 | **Schema-Ontology KG** | NetworkX (`MultiDiGraph`) + `BAAI/bge-small-en-v1.5` | Grounds financial terms (CET1, LCR, RWA, VaR, AML) to exact tables, formulas, governance rules, and shortest-path FK joins |
 | **SQL Safety Sandbox** | `sqlglot` AST Analyzer | Enforces single-statement `SELECT`/`CTE` allowlist, blocks DDL/DML, system tables, file/network functions, and restricted PII columns, and injects/clamps `LIMIT` |
-| **SQL & Narrative LLM** | OpenAI-compatible Cloud API (`httpx`) | Translates grounded schema context into dialect-specific SQL (with an automatic AST self-repair loop) and summarizes bounded rows |
+| **SQL & Narrative LLM** | Cloud API LLM (`httpx`: OpenAI-compatible, Gemini, Anthropic) | Translates grounded schema context into dialect-specific SQL (with an automatic AST self-repair loop) and summarizes bounded rows |
 | **Claim Verifier** | Deterministic Numeric Grounder + `MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli` | Splits answers into atomic claims, verifies every number/percentage/scaled currency figure against DB rows, and scores NLI entailment/contradiction |
 | **Audit, Eval & UI** | JSONL Logger + `BenchmarkRunner` + Python HTTP Workbench | Logs every query trace, runs FSI analytical + Red-Team benchmarks, and serves an interactive browser dashboard |
 
@@ -65,7 +65,7 @@ The warehouse (`seed=42`, full DuckDB/SQLite parity) models 8 normalized tables:
 
 ## Verified Benchmark & Test Results
 
-- **Unit & Integration Test Suite**: `59 passed` across warehouse parity, KG join/grounding, `sqlglot` AST security, LLM self-repair, NLI/numeric verification, JSONL audit logging, benchmark runner, and web API endpoints.
+- **Unit & Integration Test Suite**: `61 passed` across warehouse parity, KG join/grounding, `sqlglot` AST security, multi-provider LLM clients & self-repair, NLI/numeric verification, JSONL audit logging, benchmark runner, and web API endpoints.
 - **Evaluation Benchmark (DuckDB + Local HuggingFace `DeBERTa-v3` & `BGE-small`)**:
   - **KG Concept Recall**: `100.0%`
   - **AST Sandbox Pass Rate (Valid Tasks)**: `100.0%`
@@ -94,16 +94,20 @@ pip install -e ".[dev]"
 pip install -e ".[hybrid-ml]"
 ```
 
-### 2. Configure Environment (Optional for Live Cloud LLM)
+### 2. Configure Environment (for Live Hybrid Mode)
 
-Copy `.env.example` to `.env` and add your OpenAI-compatible API key:
+Copy `.env.example` to `.env` and set your Cloud LLM provider, model, and API key (`TFA_LLM_API_KEY`, or standard `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY`):
 
 ```bash
 cp .env.example .env
-# Edit .env and set TFA_LLM_API_KEY=...
+# Supported providers: openai_compatible (OpenAI/OpenRouter/Groq/vLLM), gemini, anthropic
+# Example:
+# TFA_LLM_PROVIDER=gemini
+# TFA_LLM_MODEL=gemini-2.5-flash
+# TFA_LLM_API_KEY=your_api_key
 ```
 
-Without `TFA_LLM_API_KEY`, the CLI demo, benchmark, and web workbench run in **`offline-demo` / `hybrid-local-hf`** mode using deterministic SQL routing alongside real DuckDB, KG, AST sandbox, numeric grounding, and local HuggingFace models (if installed).
+Without a Cloud API key, the CLI demo, benchmark, and web workbench run in **`offline-demo` / `hybrid-local-hf`** mode using deterministic SQL routing alongside real DuckDB, KG, AST sandbox, numeric grounding, and local HuggingFace models (if installed). You can also enter an API key in-session directly from the web UI (**Configure Live LLM**).
 
 ### 3. Bootstrap Warehouse & Knowledge Graph
 
@@ -116,20 +120,23 @@ Generates `data/fsi_warehouse.duckdb`, `data/fsi_warehouse.sqlite`, and `data/fs
 ### 4. Run Tests & Benchmark
 
 ```bash
-# Run all 59 unit & integration tests
+# Run all 61 unit & integration tests
 PYTHONPATH=src pytest -v
 
 # Run evaluation & red-team benchmark (auto-uses local HF models if installed)
 PYTHONPATH=src python scripts/run_benchmark.py
+
+# Run benchmark in full Live Hybrid mode (Cloud LLM + local DeBERTa-v3 + BGE)
+PYTHONPATH=src python scripts/run_benchmark.py --live --with-hf
 ```
 
 ### 5. Launch the Interactive Web Workbench
 
 ```bash
-PYTHONPATH=src python scripts/serve_dashboard.py
+PYTHONPATH=src python scripts/serve_dashboard.py --with-hf
 ```
 
-Open **http://127.0.0.1:8080** in your browser to run FSI queries, test Red-Team PII probes, inspect per-claim `TrustScore` verdicts, view the JSONL audit trail, and trigger the benchmark.
+Open **http://127.0.0.1:8080** in your browser to run FSI queries, test Red-Team PII probes, inspect per-claim `TrustScore` verdicts, view the JSONL audit trail, trigger the benchmark, or click **Configure Live LLM** to connect a Cloud API key in memory.
 
 ---
 
@@ -149,7 +156,7 @@ trustworthy-financial-analyst/
 │   ├── warehouse/                # DuckDB/SQLite FSI schema, deterministic seed data & read-only engine
 │   ├── kg/                       # FSI ontology concepts/rules + NetworkX MultiDiGraph & retriever
 │   ├── sandbox/                  # sqlglot AST validator, security policies & SafeSQLExecutor
-│   ├── llm/                      # OpenAI-compatible client, KG-grounded SQLGenerator & AnswerSynthesizer
+│   ├── llm/                      # Multi-provider Cloud LLM clients (OpenAI-compat, Gemini, Anthropic), SQLGenerator & AnswerSynthesizer
 │   ├── verification/             # BGE embeddings, DeBERTa-v3 NLI & ClaimVerificationEngine
 │   ├── analyst/                  # End-to-end TrustworthyFinancialAnalyst orchestrator
 │   ├── audit/                    # Append-only JSONL compliance audit logger
