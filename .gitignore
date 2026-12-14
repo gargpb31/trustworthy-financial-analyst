@@ -1,0 +1,25 @@
+# Environments & secrets
+.env
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Local databases & generated artifacts
+data/*.duckdb
+data/*.duckdb.wal
+data/*.sqlite
+data/*.db
+data/*.json
+data/*.jsonl
+!data/.gitkeep
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trustworthy-financial-analyst"
+version = "0.1.0"
+description = "Trustworthy Financial Analyst (FSI AI Research for Domyn): Hybrid Cloud LLM + Local NLI/Embeddings + Schema-Ontology KG + SQL AST Safety Sandbox"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1.0",
+    "sqlglot>=25.0.0",
+    "networkx>=3.3",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.3.0",
+    "pyyaml>=6.0.1",
+    "httpx>=0.27.0",
+    "python-dotenv>=1.0.1",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+]
+hybrid-ml = [
+    "torch>=2.2.0",
+    "transformers>=4.41.0",
+    "sentence-transformers>=3.0.0",
+    "sentencepiece>=0.2.0",
+    "protobuf>=4.25.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-v --tb=short"
